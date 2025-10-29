@@ -70,7 +70,46 @@ export class Earth extends gfx.Node3
         const texCoords: number[] = [];
 
 
-       
+        for (let row = 0; row <= meshResolution; row++) {
+            for (let col = 0; col <= meshResolution; col++) {
+                // Rescaling meshResolution to PI (radian correlates to longitude)
+                const x = gfx.MathUtils.rescale(col, 0, meshResolution, -Math.PI, Math.PI);
+                
+                // Rescaling meshResolution to PI/2 (radian/2 correlates to latitude)
+                const y = gfx.MathUtils.rescale(row, 0, meshResolution, -Math.PI/2, Math.PI/2);
+                
+                // Z is always 0 for flat map
+                const z = 0;
+                
+                // Create and add vertex
+                mapVertices.push(new Vector3(x, y, z));
+                
+                // Push normal vector for lighting
+                mapNormals.push(new Vector3(0, 0, 1));
+
+                const u = col / meshResolution;
+                const v = 1 - (row / meshResolution);
+                texCoords.push(u, v);
+            }
+        }
+
+
+        // Applying map texture to map mesh
+        for (let row = 0; row < meshResolution; row++) {
+            for (let col = 0; col < meshResolution; col++) {
+                // indices start at (0,0); imagine as positive axis only on a x y plane
+                const topLeft = (row + 1) * (meshResolution + 1) + col;
+                const topRight = topLeft + 1;
+                const bottomLeft  = row * (meshResolution + 1) + col;
+                const bottomRight = bottomLeft + 1;
+                
+                // bottom left triangle
+                indices.push(topLeft, bottomLeft, bottomRight);
+                
+                // top right triangle
+                indices.push(topLeft, bottomRight, topRight);
+            }
+        }
 
 
 
@@ -93,7 +132,23 @@ export class Earth extends gfx.Node3
         const globeVertices: Vector3[] = [];
         const globeNormals: Vector3[] = [];
 
-
+        // Nested for loop 
+        for (let row = 0; row <= meshResolution; row++) {
+            for (let col = 0; col <= meshResolution; col++) {
+                // Convert grid position to latitude/longitude
+                const latitude = gfx.MathUtils.rescale(row, 0, meshResolution, -90, 90);
+                const longitude = gfx.MathUtils.rescale(col, 0, meshResolution, -180, 180);
+                
+                // Convert 2d plane coordinates 3d sphere coordinates
+                const vertex = this.convertLatLongToSphere(latitude, longitude);
+                globeVertices.push(vertex);
+                
+                // Define vector normals for lighting so texture can be viewed on globe
+                const normal = vertex.clone();
+                normal.normalize();
+                globeNormals.push(normal);
+            }
+        }
 
 
 
@@ -118,13 +173,35 @@ export class Earth extends gfx.Node3
         // globe mode.  However, to get a smooth morph, you will want to adjust the value
         // gradually based on the elapsed time.
 
+        const morphSpeed = 1.0;
+
         if (this.globeMode) {
-            // globe mode is active
+            // if globeMode turned on, turn map into globe
+            this.earthMesh.morphAlpha += morphSpeed * deltaTime;
+
+            // If morphAlpha goes over 1, it will morph over itself and go beyond a sphere
+            if (this.earthMesh.morphAlpha > 1) {
+                this.earthMesh.morphAlpha = 1;
+            }
+            
+            // Mouse controls for globe
+            this.rotation.copy(this.mouseRotation);
+
         } 
         else {
-            // flat map mode is active
+            // if globeMode turned off, turn globe into map. globeMode is off by default
+            this.earthMesh.morphAlpha -= morphSpeed * deltaTime;
+        
+            // Make sure map doesn't stretch and go beyond limits
+            if (this.earthMesh.morphAlpha < 0) {
+                this.earthMesh.morphAlpha = 0;
+            }
+            
+            // Resets the map position to default to avoid 
+            this.rotation.copy(new gfx.Quaternion());
 
         }
+        
 
     }
 
@@ -136,25 +213,52 @@ export class Earth extends gfx.Node3
         // need to set the quake's positions for the map and globe and set its color based on
         // the quake's magnitude.
         const duration = 12 * 30 * 24 * 60 * 60;  // approx number of milliseconds in 1 year
-        const earthquake = new EarthquakeMarker(Vector3.ZERO, Vector3.ZERO, record, duration);
+
+        // Create separate Earthquake points for Map and Globe
+        const mapPos = this.convertLatLongToPlane(record.latitude, record.longitude);
+        const globePos = this.convertLatLongToSphere(record.latitude, record.longitude); // no scale/offset needed
+
+        const earthquake = new EarthquakeMarker(mapPos, globePos, record, duration);
+
+        // Create linear interpolation scale for earthquake blip color
+        const low  = new gfx.Color(1, 1, 0); // yellow
+        const high = new gfx.Color(1, 0, 0); // red
+        const color = low.clone();
+        color.lerp(low, high, record.normalizedMagnitude);
+
+        const mat = earthquake.material as gfx.MorphMaterial;
+        mat.diffuseColor.copy(color);
+
         this.add(earthquake);
-    }
+        }
 
 
     public animateEarthquakes(currentTime : number)
     {
         // This code removes earthquake markers after their life has expired
-        this.children.forEach((quake: gfx.Node3) => {
-            if (quake instanceof EarthquakeMarker) {
-                const playbackLife = (quake as EarthquakeMarker).getPlaybackLife(currentTime);
+        this.children.forEach((earthquake: gfx.Node3) => {
+            if (earthquake instanceof EarthquakeMarker) {
+                const playbackLife = (earthquake as EarthquakeMarker).getPlaybackLife(currentTime);
 
                 if (playbackLife >= 1) {
                     // The earthquake has exceeded its lifespan and should be moved from the scene
-                    quake.remove();
+                    earthquake.remove();
                 }
                 else {
                     // Part 6: Morphing the Earthquake Positions
 
+                    earthquake.position.lerp(earthquake.mapPosition, earthquake.globePosition, this.earthMesh.morphAlpha);
+
+                    
+                    // Linear interpolization for size of earthquake
+                    const earthquakeMagnitudeMin = 0.1;
+                    const earthquakeMagnitudeMax = 1;
+                    const base = gfx.MathUtils.lerp(earthquakeMagnitudeMin, earthquakeMagnitudeMax, earthquake.normalizedMagnitude);
+
+                    // Shrink earthquake over time
+                    const shrink = gfx.MathUtils.lerp(1.0, 0.6, playbackLife); 
+                    const s = base * shrink;
+                    earthquake.scale.set(s, s, s);
 
 
 
@@ -168,9 +272,10 @@ export class Earth extends gfx.Node3
     // in the flat map coordinate system.
     public convertLatLongToPlane(latitude: number, longitude: number): Vector3
     {
+        const lat = latitude  * Math.PI / 180;   
+        const lon = longitude * Math.PI / 180;   
 
-
-        return Vector3.ZERO;
+        return new Vector3(lon, lat, 0);
     }
 
 
@@ -178,9 +283,15 @@ export class Earth extends gfx.Node3
     // in the globe coordinate system.
     public convertLatLongToSphere(latitude: number, longitude: number): Vector3
     {
-
-
-        return Vector3.ZERO;
+        const latRad = latitude * Math.PI / 180;
+        const lonRad = longitude * Math.PI / 180;
+        
+        // Step 2: Apply spherical coordinate formulas
+        const x = Math.cos(latRad) * Math.sin(lonRad);
+        const y = Math.sin(latRad);
+        const z = Math.cos(latRad) * Math.cos(lonRad);
+        
+        return new Vector3(x, y, z);
     }
 
 
@@ -195,5 +306,5 @@ export class Earth extends gfx.Node3
         else if (displayMode == 'Vertices') {
             this.earthMesh.material.materialMode = gfx.MorphMaterialMode.VERTICES;
         }
-    }
+    } 
 }

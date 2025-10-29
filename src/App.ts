@@ -45,7 +45,7 @@ export class App extends gfx.GfxApp
 
         // This is intentionally set very low to start to encourage debugging with a small 
         // number of triangles. Once you get things working, a good default value might be 20.
-        this.meshResolution = 5;
+        this.meshResolution = 20;
 
         this.playbackSpeed = 0.5;
 
@@ -149,7 +149,8 @@ export class App extends gfx.GfxApp
     onMouseMove(event: MouseEvent): void
     {
         if (event.buttons == 1) {
-            this.earth.mouseRotation.multiply(Quaternion.makeRotationX(event.movementY *  0.01));
+            this.earth.mouseRotation.multiply(Quaternion.makeRotationY(event.movementX * 0.01));
+            this.earth.mouseRotation.multiply(Quaternion.makeRotationX(event.movementY * 0.01));
         }
     }
 

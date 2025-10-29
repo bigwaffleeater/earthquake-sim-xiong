@@ -1,8 +1,8 @@
 # Assignment 3: Earthquake Visualization
 
-Name:
+Name: Alex Xiong
 
-UMN Internet ID:
+UMN Internet ID: xion2652
 
 Third Party Assets:
 
