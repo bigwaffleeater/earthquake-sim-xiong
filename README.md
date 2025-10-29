@@ -4,6 +4,6 @@ Name: Alex Xiong
 
 UMN Internet ID: xion2652
 
-Third Party Assets:
+Third Party Assets: None
 
-Wizard Functionality:
+Wizard Functionality: Control Camera/Rotate Earth with Left Mouse Button
